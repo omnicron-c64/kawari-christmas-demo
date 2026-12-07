@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# build output (runnable files go to GitHub releases)
+build/
+# the original full-size artwork stays out of the repository
+source_art/
+Title Screen/
+*.zip
