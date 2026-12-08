@@ -82,6 +82,12 @@ each scene as the model drew them.
   so reading straight after a write returns the old value. v1.2 didn't do
   this, so its test failed on real boards (VICE passes either way). The
   model in `tools/verify.py` now reads the register overlay the same way.
+  Kawari 1.20 also does not auto increment after a write to $A0-$CF
+  (kawari-info on a MAINLH board: all 48 values of one auto-increment run
+  landed on $A0). v1.3 relied on the auto increment, so on real boards
+  every composite value went to colour 0's luma and the picture kept the
+  stock colours. Since v1.4 each composite register is written at its own
+  address, and the model doesn't auto increment there either.
 
 ## Checks
 

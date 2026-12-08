@@ -160,7 +160,7 @@ wr_no:
     ldy #>t_no
     jsr print
 verdict:
-    ; the film (v1.2) sets composite colours wherever the write test passes
+    ; the film sets composite colours wherever the write test passes
     lda #<t_film
     ldy #>t_film
     jsr print
@@ -497,7 +497,7 @@ t_wr: .byte 13
 .text "LUMA REGISTERS WRITABLE: "
 .byte 0
 t_film: .byte 13
-.text "FILM V1.3 SETS COMPOSITE COLOURS: "
+.text "FILM SETS COMPOSITE COLOURS: "
 .byte 0
 t_quick: .byte 13
 .text "FILM QUICK TEST: "

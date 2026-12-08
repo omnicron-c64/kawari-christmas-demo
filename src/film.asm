@@ -1374,7 +1374,9 @@ fade_done:
 ; the palette at the fade level, through the register overlay ($40-$7F)
 pal_write:
     lda pal_dirty
-    beq pal_written
+    bne pw_go
+    rts
+pw_go:
     lda #0
     sta pal_dirty
     ldx fade_level
@@ -1397,14 +1399,16 @@ pal_loop:
     inx
     cpx #64
     bne pal_loop
-    ; composite out: luma ($A0-$AF), then phase ($B0-) and amplitude ($C0-)
-    ; follow on through the auto increment
+    ; composite out: luma ($A0-$AF), phase ($B0-) and amplitude ($C0-).
+    ; Kawari 1.20 does not auto increment after these registers are
+    ; written, so each one gets its own address.
     lda comp_on
     beq pal_written
-    lda #$a0
-    sta $d039
     ldx #0
 pw_luma:
+    txa
+    ora #$a0
+    sta $d039
     ldy pal_k,x
     lda comp_y,y
     tay
@@ -1417,6 +1421,9 @@ pw_luma:
     bne pw_luma
     ldx #0
 pw_phase:
+    txa
+    ora #$b0
+    sta $d039
     ldy pal_k,x
     lda comp_ph,y
     sta $d03b
@@ -1425,6 +1432,9 @@ pw_phase:
     bne pw_phase
     ldx #0
 pw_amp:
+    txa
+    ora #$c0
+    sta $d039
     ldy pal_k,x
     lda comp_am,y
     tay

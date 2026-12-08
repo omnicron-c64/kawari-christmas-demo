@@ -140,15 +140,21 @@ class Memory:
                     raise AssertionError(f'Unexpected DMA op {value}')
             else:
                 addr=self.address(0)
+                # A real Kawari 1.20 (MAINLH, kawari-info on a reporter's board)
+                # does not auto increment after a write to the composite
+                # luma/phase/amplitude registers ($A0-$CF): each one needs
+                # its own address.
+                comp=r[0xd03f]&32 and 0xa0<=addr<0xd0
                 if r[0xd03f]&32 and addr<256:
                     assert not r[0xd03f]&64, 'Palette persistence unexpectedly enabled'
-                    if r[0xd03f]&3 in (0,3) and self.stale[0] is None:
+                    if (r[0xd03f]&3 in (0,3) or comp) and self.stale[0] is None:
                         self.stale[0]=self.overlay[addr]
                     self.overlay[addr]=value
                     self.palette_writes+=1
                 else:
                     self.vram[addr]=value
-                self.advance(0)
+                if not comp:
+                    self.advance(0)
         self.ram[a]=value
 
 
