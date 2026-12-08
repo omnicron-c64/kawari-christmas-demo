@@ -1458,6 +1458,10 @@ comp_init:
     eor #$01
     sta m_lo
     sta $d03b
+    ; a Kawari fetches the read value when the address is set, so set it
+    ; again: reading straight after the write returns the old value
+    lda #$af
+    sta $d039
     lda $d03b
     cmp m_lo
     php

@@ -37,6 +37,12 @@ class Memory:
         self.blit_log=[]
         self.palette_writes=0
         self.sid_writes=[]
+        # A real Kawari fetches a port's read value when its address is set
+        # (or after an auto increment), not when $D03B is read. Writing the
+        # register at an unchanged address (no auto increment) leaves the
+        # fetched value stale: the next read returns what was there before
+        # the write. Modelled for the register overlay.
+        self.stale=[None,None]
 
     def address(self,p):
         r=self.ram
@@ -49,6 +55,7 @@ class Memory:
             a=((r[0xd039+3*p]|r[0xd03a+3*p]<<8)+(1 if op==1 else -1))&65535
             r[0xd039+3*p]=a&255
             r[0xd03a+3*p]=a>>8
+            self.stale[p]=None
 
     def __getitem__(self,a):
         if isinstance(a,slice):
@@ -62,6 +69,8 @@ class Memory:
             p=0 if a==0xd03b else 1
             addr=self.address(p)
             value=self.overlay[addr] if self.ram[0xd03f]&0x20 and addr<256 else self.vram[addr]
+            if self.stale[p] is not None:
+                value=self.stale[p]
             self.advance(p)
             return value
         return self.ram[a]
@@ -84,6 +93,10 @@ class Memory:
                 self.unlocked=False
         if 0xd400<=a<=0xd418:
             self.sid_writes.append((a,value))
+        if a in (0xd035,0xd039,0xd03a):
+            self.stale[0]=None
+        elif a in (0xd036,0xd03c,0xd03d):
+            self.stale[1]=None
         if a==0xd03b and self.unlocked:
             r=self.ram
             if r[0xd03f]&15==15:
@@ -129,6 +142,8 @@ class Memory:
                 addr=self.address(0)
                 if r[0xd03f]&32 and addr<256:
                     assert not r[0xd03f]&64, 'Palette persistence unexpectedly enabled'
+                    if r[0xd03f]&3 in (0,3) and self.stale[0] is None:
+                        self.stale[0]=self.overlay[addr]
                     self.overlay[addr]=value
                     self.palette_writes+=1
                 else:

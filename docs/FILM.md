@@ -77,6 +77,11 @@ each scene as the model drew them.
   `CONFIGURABLE_LUMAS`, but the bit tests `CONFIGURABLE_LUMA`. v1.1 checked
   the bit and so never set composite colours on a real board. Where the
   registers exist but there is no composite out, the writes do nothing.
+  The read-back must set the address again first: a Kawari fetches a
+  port's read value when the address is set (or after an auto increment),
+  so reading straight after a write returns the old value. v1.2 didn't do
+  this, so its test failed on real boards (VICE passes either way). The
+  model in `tools/verify.py` now reads the register overlay the same way.
 
 ## Checks
 
