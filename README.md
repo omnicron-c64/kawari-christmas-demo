@@ -30,6 +30,9 @@ See the [releases](https://github.com/omnicron-c64/kawari-christmas-demo/release
 * `christmas-jukebox.d64` / `.prg`: the six songs on any C64, no Kawari
   needed. `LOAD"*",8` and `RUN`, keys 1-6. It shows which SID it found.
 * `christmas-songs.sid`: the songs as a PSID file (6 subtunes).
+* `kawari-info.prg`: prints what your Kawari reports (firmware, variant,
+  capabilities, composite luma/phase/amplitude) and whether the film can
+  set composite colours on it. `LOAD"KAWARI-INFO",8,1` and `RUN`.
 * `christmas-film-vice.mp4`: the film recorded in a Kawari-enabled VICE
   (8580 SID).
 
