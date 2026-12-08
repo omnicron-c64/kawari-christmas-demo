@@ -169,15 +169,169 @@ verdict:
     lda #<t_no
     ldy #>t_no
     jsr print
-    jmp finish
+    jmp film_test
 v_yes:
     lda #<t_yes
     ldy #>t_yes
     jsr print
+    jmp film_test
 finish:
     lda #13
     jsr CHROUT
     rts
+
+; --- the film's own start-up test, instruction for instruction (film.asm
+; comp_init): no pause between the write, the new address and the read back
+film_test:
+    lda #<t_quick
+    ldy #>t_quick
+    jsr print
+    lda #$20
+    sta $d03f
+    lda #0
+    sta $d03a
+    lda #$af
+    sta $d039
+    lda $d03b
+    sta m_a
+    eor #$01
+    sta m_lo
+    sta $d03b
+    lda #$af
+    sta $d039
+    lda $d03b
+    sta got
+    cmp m_lo
+    php
+    lda m_a
+    sta $d03b
+    plp
+    bne ft_no
+    lda #<t_yes
+    ldy #>t_yes
+    jsr print
+    jmp ft_vals
+ft_no:
+    lda #<t_no
+    ldy #>t_no
+    jsr print
+ft_vals:
+    lda #<t_read
+    ldy #>t_read
+    jsr print
+    lda got
+    jsr hex
+    lda #<t_want
+    ldy #>t_want
+    jsr print
+    lda m_lo
+    jsr hex
+
+; --- the film's palette write: all 48 luma/phase/amplitude values in one go
+; through the port's auto increment ($d03f = $21), then each read back alone
+inc_test:
+    ldx #0
+it_save:
+    txa
+    clc
+    adc #$a0
+    jsr reg
+    sta save,x
+    inx
+    cpx #48
+    bne it_save
+    lda #$21                   ; overlay, port 1 auto increment
+    sta $d03f
+    lda #0
+    sta $d03a
+    lda #$a0
+    sta $d039
+    ldx #0
+it_write:
+    lda save,x
+    eor #$01
+    sta $d03b
+    inx
+    cpx #48
+    bne it_write
+    lda #$20
+    sta $d03f
+    lda #0
+    sta bad
+    ldx #0
+it_read:
+    txa
+    clc
+    adc #$a0
+    jsr reg
+    sta got
+    eor #$01
+    cmp save,x
+    beq it_ok
+    lda bad
+    bne it_more
+    txa
+    clc
+    adc #$a0
+    sta first
+    lda got
+    sta bad_got
+    lda save,x
+    eor #$01
+    sta bad_want
+it_more:
+    inc bad
+it_ok:
+    inx
+    cpx #48
+    bne it_read
+    ; put every value back, one write per register
+    ldx #0
+it_restore:
+    txa
+    clc
+    adc #$a0
+    sta $d039
+    lda save,x
+    sta $d03b
+    inx
+    cpx #48
+    bne it_restore
+    lda #<t_inc
+    ldy #>t_inc
+    jsr print
+    lda bad
+    bne it_bad
+    lda #<t_ok
+    ldy #>t_ok
+    jsr print
+    jmp finish
+it_bad:
+    jsr dec2
+    lda #<t_wrong
+    ldy #>t_wrong
+    jsr print
+    lda first
+    jsr hex
+    lda #<t_read
+    ldy #>t_read
+    jsr print
+    lda bad_got
+    jsr hex
+    lda #<t_want
+    ldy #>t_want
+    jsr print
+    lda bad_want
+    jsr hex
+    jmp finish
+
+; A = 0-99 without a leading zero
+dec2:
+    cmp #10
+    bcs dec
+    clc
+    adc #48
+    jmp CHROUT
 
 ; A = overlay register: its value in A (X, Y kept)
 reg:
@@ -287,6 +441,14 @@ first: .byte 0
 old: .byte 0
 new: .byte 0
 got: .byte 0
+m_a: .byte 0
+m_lo: .byte 0
+bad: .byte 0
+bad_got: .byte 0
+bad_want: .byte 0
+save: .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+.byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+.byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 ; texts: upper case ASCII is upper case PETSCII
 t_title: .text "KAWARI INFO"
 .byte 13,0
@@ -335,7 +497,21 @@ t_wr: .byte 13
 .text "LUMA REGISTERS WRITABLE: "
 .byte 0
 t_film: .byte 13
-.text "FILM V1.2 SETS COMPOSITE COLOURS: "
+.text "FILM V1.3 SETS COMPOSITE COLOURS: "
+.byte 0
+t_quick: .byte 13
+.text "FILM QUICK TEST: "
+.byte 0
+t_read: .text " READ "
+.byte 0
+t_want: .text " WANT "
+.byte 0
+t_inc: .byte 13
+.text "AUTO-INCREMENT WRITES: "
+.byte 0
+t_ok: .text "OK"
+.byte 0
+t_wrong: .text " WRONG, FIRST "
 .byte 0
 t_yes: .text "YES"
 .byte 0
