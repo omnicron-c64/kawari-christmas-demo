@@ -61,8 +61,8 @@ each scene as the model drew them.
   slots, so they are redrawn first.
 * Composite out. A Kawari's composite video doesn't use the RGB palette
   ($40-$7F); it uses the luma ($A0-$AF), phase ($B0-$BF) and amplitude
-  ($C0-$CF) registers. On a board that reports configurable luma/chroma
-  (CAP_LO bit 4), the engine writes those too, alongside every RGB write
+  ($C0-$CF) registers. Where those registers take a write, the engine
+  writes them too, alongside every RGB write
   (load, fades, colour cycling). `build_film.py` gives each colour an id;
   the per-scene palette is followed by 16 ids, and PALETTE track steps
   are R, G, B, id. For each id it emits Y (0-63), phase (the YUV hue
@@ -70,8 +70,13 @@ each scene as the model drew them.
   This mapping was fitted to the stock 6569R3/6567R8 tables against
   Kawari's default RGB palette. At start-up the engine reads the board's
   black level ($80) and builds a luma table from it up to 63, following
-  Y^0.45. Fades scale Y and amplitude; phase is unchanged. Boards without
-  composite (VICE, the Chameleon core) skip all of this.
+  Y^0.45. Fades scale Y and amplitude; phase is unchanged. The film tests
+  whether the registers work (it changes luma 15, reads it back and puts
+  it back) rather than trusting CAP_LO bit 4 (configurable luma/chroma).
+  Kawari firmware never sets that bit: its board configs define
+  `CONFIGURABLE_LUMAS`, but the bit tests `CONFIGURABLE_LUMA`. v1.1 checked
+  the bit and so never set composite colours on a real board. Where the
+  registers exist but there is no composite out, the writes do nothing.
 
 ## Checks
 

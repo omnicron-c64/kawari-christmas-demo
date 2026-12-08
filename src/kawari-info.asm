@@ -3,7 +3,9 @@
 ; LOAD"KAWARI-INFO",8 : RUN
 ;   firmware version, variant name, capability bits (decoded), the composite
 ;   black level / burst and the 16 luma, phase and amplitude values, and
-;   whether the luma registers take a write (one is changed and put back).
+;   whether the luma registers take a write (one is changed and put back),
+;   which is what the film (v1.2) checks. The decoded capability bits follow
+;   the documented order; firmware may not (see docs/FILM.md).
 CHROUT = $ffd2
 zp = $fb
 
@@ -147,6 +149,7 @@ var_done:
     sta $d03b
     lda got
     cmp new
+    php
     bne wr_no
     lda #<t_yes
     ldy #>t_yes
@@ -157,12 +160,12 @@ wr_no:
     ldy #>t_no
     jsr print
 verdict:
+    ; the film (v1.2) sets composite colours wherever the write test passes
     lda #<t_film
     ldy #>t_film
     jsr print
-    lda caps
-    and #$10
-    bne v_yes
+    plp
+    beq v_yes
     lda #<t_no
     ldy #>t_no
     jsr print
@@ -297,7 +300,7 @@ t_none: .byte 13
 t_var: .text "   VARIANT "
 .byte 0
 t_caps: .byte 13
-.text "CAPS     "
+.text "CAPS (AS DOCUMENTED) "
 .byte 0
 t_rgb: .byte 13
 .text "  ANALOG RGB  "
@@ -332,7 +335,7 @@ t_wr: .byte 13
 .text "LUMA REGISTERS WRITABLE: "
 .byte 0
 t_film: .byte 13
-.text "FILM V1.1 SETS COMPOSITE COLOURS: "
+.text "FILM V1.2 SETS COMPOSITE COLOURS: "
 .byte 0
 t_yes: .text "YES"
 .byte 0

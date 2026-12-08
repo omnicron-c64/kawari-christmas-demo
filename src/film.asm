@@ -1437,9 +1437,13 @@ pal_written:
     rts
 
 ; --- composite out ------------------------------------------------------------
-; Only on boards with configurable luma/chroma (CAP_LO bit 4). The luma table
-; runs from the board's own black level up to 63:
+; Only where the luma registers take a write. CAP_LO bit 4 (configurable
+; luma/chroma) can't be trusted: Kawari firmware never sets it (the board
+; configs define CONFIGURABLE_LUMAS, the capability bit tests
+; CONFIGURABLE_LUMA). So luma 15 is changed, read back and put back.
+; The luma table runs from the board's own black level up to 63:
 ;   LUM_TAB[y] = black + ((63 - black) * lum_g[y] + 128) >> 8
+; (a black level outside 8-47 is taken as the 6569R3's $19)
 comp_init:
     lda #0
     sta comp_on
@@ -1447,15 +1451,31 @@ comp_init:
     sta $d03f
     lda #0
     sta $d03a
-    lda #$87                   ; CAP_LO
+    lda #$af                   ; LUMA 15
     sta $d039
     lda $d03b
-    and #$10
-    beq ci_done
+    sta m_a
+    eor #$01
+    sta m_lo
+    sta $d03b
+    lda $d03b
+    cmp m_lo
+    php
+    lda m_a
+    sta $d03b
+    plp
+    bne ci_done
     lda #$80                   ; BLACK_LEVEL
     sta $d039
     lda $d03b
     and #$3f
+    cmp #8
+    bcc ci_bl_default
+    cmp #48
+    bcc ci_bl
+ci_bl_default:
+    lda #$19
+ci_bl:
     sta comp_bl
     lda #63
     sec

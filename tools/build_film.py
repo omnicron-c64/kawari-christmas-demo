@@ -1072,9 +1072,8 @@ def verify(crt, sym, scenes, film, addr, quick):
         p += 16 + size
     mem = Memory(banks)
     mem.ram[0xfda3] = 0x60              # KERNAL IOINIT: not needed in the model
-    # a board with composite out and configurable luma/chroma, PAL black level,
-    # so the composite path runs (and is timed) in every frame checked
-    mem.overlay[0x87] |= 0x14
+    # the model's luma registers take writes, so the composite path runs (and
+    # is timed) in every frame checked; PAL black level
     mem.overlay[0x80] = MODEL_BLACK
     cpu = MPU(memory=mem)
     mem.clock = lambda: cpu.processorCycles
