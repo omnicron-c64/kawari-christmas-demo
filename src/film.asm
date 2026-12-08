@@ -43,6 +43,7 @@ T = 6
 P = 8
 BUF_STRIDE = 32
 FADE_TAB = $7800               ; 17 x 64 bytes, made by make_fade
+LUM_TAB = $7c40                ; 64 bytes: composite luma for Y 0-63 (comp_init)
 
 .org $0800
 start:
@@ -81,6 +82,7 @@ unlock:
     lda #$50
     sta $d037
     jsr make_fade
+    jsr comp_init
     ; a raster IRQ at line 251, just below the picture (through the KERNAL
     ; vector), starts each frame's update, so the beam is in the border
     ; while the actors are redrawn
@@ -119,6 +121,14 @@ pal_copy:
     inx
     cpx #64
     bne pal_copy
+    ; and each entry's colour id (composite tables comp_y/comp_ph/comp_am)
+    ldx #0
+pk_copy:
+    jsr read_byte
+    sta pal_k,x
+    inx
+    cpx #16
+    bne pk_copy
     lda #0
     sta dst
     sta dst+1
@@ -1210,11 +1220,10 @@ op_pal:
     lda #1
     sta p_on,x
     jsr pal_apply
-    ; length 5 + 3n
+    ; length 5 + 4n (R, G, B, colour id)
     lda p_n,x
     asl a
-    clc
-    adc p_n,x
+    asl a
     clc
     adc #5
     jmp advance
@@ -1238,10 +1247,10 @@ pal_apply:
     sta cp+1
     lda p_step,x
     asl a
-    clc
-    adc p_step,x
+    asl a
     tay
     lda p_idx,x
+    sta t_ci
     asl a
     asl a
     tax
@@ -1253,6 +1262,10 @@ pal_apply:
     iny
     lda (cp),y
     sta pal_cur+2,x
+    iny
+    lda (cp),y
+    ldy t_ci
+    sta pal_k,y
     ; not fading: write just this entry; else the whole palette next frame
     lda fade_dir
     bne apply_later
@@ -1274,6 +1287,31 @@ pal_apply:
     sta $d03b
     lda pal_cur+2,x
     sta $d03b
+    ; and its luma, phase and amplitude for composite out
+    lda comp_on
+    beq applied
+    ldy t_ci
+    ldx pal_k,y
+    tya
+    clc
+    adc #$a0
+    sta $d039
+    ldy comp_y,x
+    lda LUM_TAB,y
+    sta $d03b
+    lda t_ci
+    clc
+    adc #$b0
+    sta $d039
+    lda comp_ph,x
+    sta $d03b
+    lda t_ci
+    clc
+    adc #$c0
+    sta $d039
+    lda comp_am,x
+    sta $d03b
+applied:
     ldx t_px
     rts
 apply_later:
@@ -1359,8 +1397,109 @@ pal_loop:
     inx
     cpx #64
     bne pal_loop
+    ; composite out: luma ($A0-$AF), then phase ($B0-) and amplitude ($C0-)
+    ; follow on through the auto increment
+    lda comp_on
+    beq pal_written
+    lda #$a0
+    sta $d039
+    ldx #0
+pw_luma:
+    ldy pal_k,x
+    lda comp_y,y
+    tay
+    lda (fp),y
+    tay
+    lda LUM_TAB,y
+    sta $d03b
+    inx
+    cpx #16
+    bne pw_luma
+    ldx #0
+pw_phase:
+    ldy pal_k,x
+    lda comp_ph,y
+    sta $d03b
+    inx
+    cpx #16
+    bne pw_phase
+    ldx #0
+pw_amp:
+    ldy pal_k,x
+    lda comp_am,y
+    tay
+    lda (fp),y
+    sta $d03b
+    inx
+    cpx #16
+    bne pw_amp
 pal_written:
     rts
+
+; --- composite out ------------------------------------------------------------
+; Only on boards with configurable luma/chroma (CAP_LO bit 4). The luma table
+; runs from the board's own black level up to 63:
+;   LUM_TAB[y] = black + ((63 - black) * lum_g[y] + 128) >> 8
+comp_init:
+    lda #0
+    sta comp_on
+    lda #$20                   ; overlay on, no auto increment
+    sta $d03f
+    lda #0
+    sta $d03a
+    lda #$87                   ; CAP_LO
+    sta $d039
+    lda $d03b
+    and #$10
+    beq ci_done
+    lda #$80                   ; BLACK_LEVEL
+    sta $d039
+    lda $d03b
+    and #$3f
+    sta comp_bl
+    lda #63
+    sec
+    sbc comp_bl
+    sta comp_rng
+    ldx #0
+ci_loop:
+    lda lum_g,x
+    ; A * comp_rng, rounded high byte
+    sta m_a
+    lda #0
+    ldy #8
+ci_mul:
+    lsr m_a
+    bcc ci_skip
+    clc
+    adc comp_rng
+ci_skip:
+    ror a
+    ror m_lo
+    dey
+    bne ci_mul
+    bit m_lo
+    bpl ci_round
+    clc
+    adc #1
+ci_round:
+    clc
+    adc comp_bl
+    sta LUM_TAB,x
+    inx
+    cpx #64
+    bne ci_loop
+    lda #1
+    sta comp_on
+ci_done:
+    rts
+comp_on: .byte 0
+comp_bl: .byte 0
+comp_rng: .byte 0
+m_a: .byte 0
+m_lo: .byte 0
+t_ci: .byte 0
+pal_k: .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 
 ; --- Kawari blitter: copy desc's rectangle ------------------------------
 ; desc: w, h, src base (lo, hi), src stride, src x (lo, hi), src y,

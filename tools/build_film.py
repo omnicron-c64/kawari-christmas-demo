@@ -165,6 +165,43 @@ def palette6(scene):
                          dtype=np.uint8).reshape(16, 4)[:, :3].astype(int)
 
 
+# --- composite (luma/chroma) colours -----------------------------------------
+# A composite-only Kawari takes its colours from the luma ($A0-$AF), phase
+# ($B0-$BF) and amplitude ($C0-$CF) registers, not from the RGB palette, so
+# every colour the film uses gets those values too. The mapping was fitted
+# to the stock 6569R3/6567R8 tables against Kawari's default RGB palette:
+# phase is the YUV hue angle (0-255 = 0-360 degrees), amplitude about 50 x
+# the UV length, and luma rises from the board's black level like Y^0.45.
+LUMA_GAMMA, AMP_SCALE = 0.45, 50
+LUM_G = [round(255 * (y / 63) ** LUMA_GAMMA) for y in range(64)]   # film.asm lum_g
+
+
+def composite(rgb6):
+    """6-bit RGB -> (Y 0-63, phase 0-255, amplitude 0-15)."""
+    r, g, b = (v / 63 for v in rgb6)
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    u, v = 0.492 * (b - y), 0.877 * (r - y)
+    amp = min(15, round(AMP_SCALE * math.hypot(u, v)))
+    phase = round(math.degrees(math.atan2(v, u)) * 256 / 360) % 256 if amp else 0
+    return round(63 * y), phase, amp
+
+
+def lum_table(black):
+    """film.asm comp_init: LUM_TAB[y] = black + ((63 - black) * lum_g[y] + 128) >> 8."""
+    return [black + (((63 - black) * g + 128) >> 8) for g in LUM_G]
+
+
+COMP_IDS = {}       # 6-bit RGB -> colour id (index into comp_y/comp_ph/comp_am)
+
+
+def comp_id(rgb6):
+    key = tuple(int(v) for v in rgb6)
+    if key not in COMP_IDS:
+        COMP_IDS[key] = len(COMP_IDS)
+        assert len(COMP_IDS) <= 256, 'more than 256 distinct colours'
+    return COMP_IDS[key]
+
+
 def nearest_index(scene, rgb):
     p = palette8(scene)
     return int(np.argmin(((p - np.array(rgb)) ** 2).sum(1)))
@@ -744,7 +781,8 @@ def op_bytes(op, label):
         return [6, op[1] & 255, op[1] >> 8]
     if kind == 'pal':
         _, track, idx, per, colours = op
-        return [7, track, idx, per, len(colours)] + [v for c in colours for v in c]
+        return [7, track, idx, per, len(colours)] + \
+            [v for c in colours for v in list(c) + [comp_id(c)]]
     raise ValueError(kind)
 
 
@@ -777,7 +815,9 @@ def main():
                         assert w <= BUF_W and h <= BUF_H, f'{film.images[img][0]} too big'
                     assert 0 <= op[1] < N
                 if op[0] == 'pal':
-                    assert op[1] < P and len(op[4]) <= 83
+                    assert op[1] < P and len(op[4]) <= 62      # 5 + 4n bytes
+                    for c in op[4]:
+                        comp_id(c)
 
     # ROM stream: boot + engine (from bank 0), then per scene palette, packed
     # screen and packed overlay
@@ -797,6 +837,7 @@ def main():
         assert OVERLAY + len(ovl) <= OVERLAY_END, f'{sc["name"]}: overlay images too large'
         starts.append(len(blob))
         blob += (SCENES / sc['name'] / 'palette.bin').read_bytes()
+        blob += bytes(comp_id(c) for c in palette6(sc['name']))   # -> pal_k
         blob += compress((SCENES / sc['name'] / 'screen.bin').read_bytes())
         blob += compress(bytes(ovl))
         ovl_len.append(len(ovl))
@@ -837,6 +878,11 @@ def main():
         # RAM at FADE_TAB (film.asm make_fade)
         table('fade_lo', [f'<(FADE_TAB+{64 * l})' for l in range(17)])
         table('fade_hi', [f'>(FADE_TAB+{64 * l})' for l in range(17)])
+        comps = [composite(c) for c in COMP_IDS]
+        table('comp_y', [c[0] for c in comps])
+        table('comp_ph', [c[1] for c in comps])
+        table('comp_am', [c[2] for c in comps])
+        table('lum_g', LUM_G)
         for si, sc in enumerate(scenes):
             for k, prog in enumerate(sc['programs']):
                 label = f's{si}t{k}'
@@ -860,7 +906,7 @@ def main():
             break
         engine_end = new_end
     assert start == 0x0800 and start + len(engine) <= sym['FADE_TAB']
-    assert sym['FADE_TAB'] + 17 * 64 <= 0x8000
+    assert sym['FADE_TAB'] + 17 * 64 <= sym['LUM_TAB'] and sym['LUM_TAB'] + 64 <= 0x8000
     (BUILD / 'film-engine.bin').write_bytes(engine)
     pages = (len(engine) + 255) // 256
     wrapper = BUILD / 'film-boot-build.asm'
@@ -879,6 +925,7 @@ def main():
 
 # --- check in the 6502 model ------------------------------------------------
 IRQ_LINE, PQ = 251, 16     # film.asm
+MODEL_BLACK = 0x19         # 6569R3 composite black level
 LINE_CYCLES, FRAME_LINES, TOP_LINE = 63, 312, 51
 IRQ_ENTRY = 90             # cycles from the raster IRQ to film_frame (KERNAL entry,
                            # the IRQ, the exit and the wait loop; generous)
@@ -941,12 +988,22 @@ class Expected:
         self.level, self.dir, self.tick = 0, 1, 0
         self.end = False
         self.written = [0] * 64
+        self.lum = lum_table(MODEL_BLACK)
+        self.comp = [0] * 48                               # overlay $A0-$CF
+        for i in range(16):                                # written black at load
+            self.comp_entry(i, 0)
         self.dirty = False
+
+    def comp_entry(self, idx, level):
+        y, ph, am = composite(self.pal[idx][:3])
+        fade = lambda v: (v * level + 8) // 16
+        self.comp[idx], self.comp[16 + idx], self.comp[32 + idx] = self.lum[fade(y)], ph, fade(am)
 
     def set_colour(self, idx, rgb):
         self.pal[idx][:3] = rgb
         if self.dir == 0 and self.level == 16:
             self.written[4 * idx:4 * idx + 3] = list(rgb)      # written at once
+            self.comp_entry(idx, 16)
         else:
             self.dirty = True
 
@@ -970,6 +1027,8 @@ class Expected:
                     self.dir = 0
         if self.dirty:
             self.written = [(v * self.level + 8) // 16 for c in self.pal for v in c]
+            for i in range(16):
+                self.comp_entry(i, self.level)
             self.dirty = False
         for th in self.threads:
             if not th['on']:
@@ -1013,6 +1072,10 @@ def verify(crt, sym, scenes, film, addr, quick):
         p += 16 + size
     mem = Memory(banks)
     mem.ram[0xfda3] = 0x60              # KERNAL IOINIT: not needed in the model
+    # a board with composite out and configurable luma/chroma, PAL black level,
+    # so the composite path runs (and is timed) in every frame checked
+    mem.overlay[0x87] |= 0x14
+    mem.overlay[0x80] = MODEL_BLACK
     cpu = MPU(memory=mem)
     mem.clock = lambda: cpu.processorCycles
     all_hits = []
@@ -1041,6 +1104,8 @@ def verify(crt, sym, scenes, film, addr, quick):
             got = bytes(mem.vram[addr[i]:addr[i] + st * im.shape[0]])
             assert got == pack(im), f'{sc["name"]}: overlay image {film.images[i][0]} differs'
         assert list(mem.overlay[0x40:0x80]) == [0] * 64, 'scene not black before fading in'
+        assert list(mem.overlay[0xa0:0xb0]) == [MODEL_BLACK] * 16 and \
+            list(mem.overlay[0xc0:0xd0]) == [0] * 16, 'composite not black before fading in'
         assert mem.ram[0xd418] & 0x0f == 0x0f and R('music_on') == 1
         snaps, seen_slots, max_cycles = [], set(), 0
         frames = sc['length'] + 1
@@ -1073,6 +1138,8 @@ def verify(crt, sym, scenes, film, addr, quick):
             exp.frame()
             assert list(mem.overlay[0x40:0x80]) == exp.written, \
                 f'{sc["name"]} frame {f}: palette differs'
+            assert list(mem.overlay[0xa0:0xd0]) == exp.comp, \
+                f'{sc["name"]} frame {f}: composite palette differs'
             # what is drawn now is exactly what was placed last frame
             drawn = [(R('d_on', s), R('d_xl', s) | R('d_xh', s) << 8, R('d_y', s), R('d_w', s),
                       R('d_h', s), R('d_img', s), R('d_sx', s), R('d_sy', s)) if R('d_on', s)

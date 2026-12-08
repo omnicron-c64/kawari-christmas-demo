@@ -59,6 +59,19 @@ each scene as the model drew them.
   patch, or overlaps a dirty actor; still actors cost nothing.
 * Small actors that reach the top of the picture (snow) should take low
   slots, so they are redrawn first.
+* Composite out. A Kawari's composite video doesn't use the RGB palette
+  ($40-$7F); it uses the luma ($A0-$AF), phase ($B0-$BF) and amplitude
+  ($C0-$CF) registers. On a board that reports configurable luma/chroma
+  (CAP_LO bit 4), the engine writes those too, alongside every RGB write
+  (load, fades, colour cycling). `build_film.py` gives each colour an id;
+  the per-scene palette is followed by 16 ids, and PALETTE track steps
+  are R, G, B, id. For each id it emits Y (0-63), phase (the YUV hue
+  angle, 0-255) and amplitude (about 50 × the UV length, at most 15).
+  This mapping was fitted to the stock 6569R3/6567R8 tables against
+  Kawari's default RGB palette. At start-up the engine reads the board's
+  black level ($80) and builds a luma table from it up to 63, following
+  Y^0.45. Fades scale Y and amplitude; phase is unchanged. Boards without
+  composite (VICE, the Chameleon core) skip all of this.
 
 ## Checks
 

@@ -23,9 +23,10 @@ and the player picks filter settings for whichever SID it finds (6581 or
 
 See the [releases](https://github.com/omnicron-c64/kawari-christmas-demo/releases):
 
-* `christmas-film.crt`: the film. Needs the Kawari (Chameleon core v0.28
-  or later). Mount or flash as a Magic Desk cartridge and reset. SPACE
-  skips to the next scene.
+* `christmas-film.crt`: the film. Needs a VIC-II Kawari: a real Kawari
+  chip (RGB/DVI or composite out) or the Kawari Chameleon64 core v0.28 or
+  later. Mount or flash as a Magic Desk cartridge and reset. SPACE skips
+  to the next scene.
 * `christmas-jukebox.d64` / `.prg`: the six songs on any C64, no Kawari
   needed. `LOAD"*",8` and `RUN`, keys 1-6. It shows which SID it found.
 * `christmas-songs.sid`: the songs as a PSID file (6 subtunes).
