@@ -74,6 +74,27 @@ var_done:
     lda #$88
     jsr reg
     jsr hex
+    ; The first 1.20 build (flashed before 10 Dec 2026) returns CAP_LO bit
+    ; reversed and never sets the luma/chroma bit. Bit 5 is unused (always 0)
+    ; in the correct order but is "composite" when reversed: if it is set,
+    ; reverse the byte and set luma/chroma (all official 1.20 builds have it).
+    lda caps
+    and #$20
+    beq caps_ok
+    ldy #8
+    lda caps
+caps_rev:
+    lsr a
+    rol mask
+    dey
+    bne caps_rev
+    lda mask
+    ora #$10
+    sta caps
+    lda #<t_old
+    ldy #>t_old
+    jsr print
+caps_ok:
     ; decoded
     lda #<t_rgb
     ldy #>t_rgb
@@ -450,7 +471,7 @@ save: .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 ; texts: upper case ASCII is upper case PETSCII
-t_title: .text "KAWARI INFO"
+t_title: .text "KAWARI INFO 2026-12-10"
 .byte 13,0
 t_ver: .text "FIRMWARE "
 .byte 0
@@ -463,6 +484,8 @@ t_var: .text "   VARIANT "
 .byte 0
 t_caps: .byte 13
 .text "CAPS (AS DOCUMENTED) "
+.byte 0
+t_old: .text " OLD 1.20"
 .byte 0
 t_rgb: .byte 13
 .text "  ANALOG RGB  "
